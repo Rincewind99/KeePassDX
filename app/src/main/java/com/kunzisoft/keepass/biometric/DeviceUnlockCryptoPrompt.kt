@@ -9,7 +9,8 @@ data class DeviceUnlockCryptoPrompt(
     @StringRes var titleId: Int,
     @StringRes var descriptionId: Int? = null,
     var isDeviceCredentialOperation: Boolean,
-    var isBiometricOperation: Boolean
+    var isBiometricOperation: Boolean,
+    var useCryptoObject: Boolean = true
 ) {
     fun isOldCredentialOperation(): Boolean {
         return !isBiometricOperation && isDeviceCredentialOperation

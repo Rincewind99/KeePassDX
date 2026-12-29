@@ -36,6 +36,7 @@ import com.kunzisoft.keepass.activities.dialogs.UnavailableFeatureDialogFragment
 import com.kunzisoft.keepass.activities.stylish.Stylish
 import com.kunzisoft.keepass.app.database.FileDatabaseHistoryAction
 import com.kunzisoft.keepass.biometric.DeviceUnlockManager
+import com.kunzisoft.keepass.biometric.StrongBoxHybridCipher
 import com.kunzisoft.keepass.credentialprovider.autofill.KeeAutofillService.Companion.showAutofillDeviceSettings
 import com.kunzisoft.keepass.credentialprovider.autofill.isCredentialProviderActivated
 import com.kunzisoft.keepass.credentialprovider.magikeyboard.MagikeyboardService.Companion.isMagikeyboardActivated
@@ -211,6 +212,7 @@ class NestedAppSettingsFragment : NestedSettingsFragment() {
 
             val biometricUnlockEnablePreference: TwoStatePreference? = findPreference(getString(R.string.biometric_unlock_enable_key))
             val deviceCredentialUnlockEnablePreference: TwoStatePreference? = findPreference(getString(R.string.device_credential_unlock_enable_key))
+            val strongBoxHybridPreference: TwoStatePreference? = findPreference(getString(R.string.strongbox_hybrid_enable_key))
             val autoOpenPromptPreference: TwoStatePreference? = findPreference(getString(R.string.biometric_auto_open_prompt_key))
             val tempDeviceUnlockPreference: TwoStatePreference? = findPreference(getString(R.string.temp_device_unlock_enable_key))
 
@@ -299,6 +301,32 @@ class NestedAppSettingsFragment : NestedSettingsFragment() {
                                     autoOpenPromptPreference?.isEnabled = true
                                     tempDeviceUnlockPreference?.isEnabled = true
                                 }
+                            }
+                        }
+                        true
+                    }
+                }
+            }
+
+            val strongBoxHybridSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                StrongBoxHybridCipher.isSupported(activity)
+            } else false
+            strongBoxHybridPreference?.apply {
+                if (!strongBoxHybridSupported) {
+                    isVisible = false
+                    isEnabled = false
+                } else {
+                    setOnPreferenceClickListener {
+                        val hybridChecked = strongBoxHybridPreference.isChecked
+                        if (!hybridChecked) {
+                            strongBoxHybridPreference.isChecked = true
+                            warningMessage(activity, keystoreWarning = false, deleteKeys = true) {
+                                strongBoxHybridPreference.isChecked = false
+                            }
+                        } else {
+                            strongBoxHybridPreference.isChecked = false
+                            warningMessage(activity, keystoreWarning = false, deleteKeys = true) {
+                                strongBoxHybridPreference.isChecked = true
                             }
                         }
                         true

@@ -54,6 +54,11 @@ class DeviceUnlockManager(private var appContext: Context) {
     private var biometricUnlockEnable = isBiometricUnlockEnable(appContext)
     private var deviceCredentialUnlockEnable = isDeviceCredentialUnlockEnable(appContext)
 
+    private val useStrongBoxHybrid: Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+            && PreferencesUtil.isStrongBoxHybridEnable(appContext)
+            && StrongBoxHybridCipher.isSupported(appContext)
+
     init {
         if (biometricUnlockEnable || deviceCredentialUnlockEnable) {
             if (isDeviceSecure(appContext)) {
@@ -163,6 +168,34 @@ class DeviceUnlockManager(private var appContext: Context) {
         actionIfCypherInit: (cryptoPrompt: DeviceUnlockCryptoPrompt) -> Unit
     ) {
         try {
+            if (useStrongBoxHybrid) {
+                val publicCipher = try {
+                    StrongBoxHybridCipher.preparePublicKeyCipher(
+                        appContext,
+                        deviceCredentialUnlockEnable
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "Unable to prepare StrongBox wrapping key", e)
+                    throw e
+                }
+                this.cipher = publicCipher
+                actionIfCypherInit.invoke(
+                    DeviceUnlockCryptoPrompt(
+                        type = DeviceUnlockCryptoPromptType.CREDENTIAL_ENCRYPTION,
+                        cipher = publicCipher,
+                        titleId = R.string.device_unlock_prompt_store_credential_title,
+                        descriptionId = R.string.device_unlock_prompt_store_credential_message,
+                        isDeviceCredentialOperation = isDeviceCredentialOperation(
+                            deviceCredentialUnlockEnable
+                        ),
+                        isBiometricOperation = isBiometricOperation(
+                            biometricUnlockEnable, deviceCredentialUnlockEnable
+                        ),
+                        useCryptoObject = false
+                    )
+                )
+                return
+            }
             val cipherAlgorithm = DeviceUnlockCipherAlgorithm.AES_GCM_NO_PADDING
             getSecretKey(
                 cipherAlgorithm = cipherAlgorithm,
@@ -220,9 +253,21 @@ class DeviceUnlockManager(private var appContext: Context) {
     @Synchronized fun encryptData(
         value: ByteArray,
         cipher: Cipher?,
+        databaseUri: String,
         handleEncryptedResult: (encryptedValue: ByteArray, ivSpec: ByteArray) -> Unit
     ) {
         try {
+            if (useStrongBoxHybrid) {
+                val publicCipher = cipher
+                    ?: throw IllegalStateException("Public-key cipher missing")
+                val envelope = StrongBoxHybridCipher.encryptCredential(
+                    publicCipher,
+                    value,
+                    databaseUri
+                )
+                handleEncryptedResult.invoke(envelope.value, envelope.iv)
+                return
+            }
             if (isDeviceCredentialOperation(deviceCredentialUnlockEnable)) {
                 getSecretKey(
                     cipherAlgorithm = DeviceUnlockCipherAlgorithm.AES_GCM_NO_PADDING,
@@ -241,18 +286,56 @@ class DeviceUnlockManager(private var appContext: Context) {
     }
 
     @Synchronized fun initDecryptData(
+        encryptedValue: ByteArray,
         ivSpecValue: ByteArray,
         actionIfCypherInit: (cryptoPrompt: DeviceUnlockCryptoPrompt) -> Unit
     ) {
-        initDecryptData(ivSpecValue, true, actionIfCypherInit)
+        initDecryptData(encryptedValue, ivSpecValue, true, actionIfCypherInit)
     }
 
     @Synchronized private fun initDecryptData(
+        encryptedValue: ByteArray,
         ivSpecValue: ByteArray,
         firstLaunch: Boolean,
         actionIfCypherInit: (cryptoPrompt: DeviceUnlockCryptoPrompt) -> Unit
     ) {
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                && StrongBoxHybridCipher.isHybridEnvelope(encryptedValue)
+            ) {
+                val unwrapCipher = try {
+                    StrongBoxHybridCipher.prepareUnwrapCipher(
+                        appContext,
+                        deviceCredentialUnlockEnable
+                    )
+                } catch (e: Exception) {
+                    if (isUserNotAuthenticatedException(deviceCredentialUnlockEnable, e)) {
+                        // Legacy device credential (API 28/29): initialize the
+                        // cipher again after the Keyguard confirmation.
+                        Log.i(TAG, "User not authenticated, will initialize cipher after prompt")
+                        Cipher.getInstance("RSA/ECB/OAEPPadding")
+                    } else {
+                        throw e
+                    }
+                }
+                this.cipher = unwrapCipher
+                actionIfCypherInit.invoke(
+                    DeviceUnlockCryptoPrompt(
+                        type = DeviceUnlockCryptoPromptType.CREDENTIAL_DECRYPTION,
+                        cipher = unwrapCipher,
+                        titleId = R.string.device_unlock_prompt_extract_credential_title,
+                        descriptionId = R.string.device_unlock_prompt_extract_credential_message,
+                        isDeviceCredentialOperation = isDeviceCredentialOperation(
+                            deviceCredentialUnlockEnable
+                        ),
+                        isBiometricOperation = isBiometricOperation(
+                            biometricUnlockEnable, deviceCredentialUnlockEnable
+                        ),
+                        useCryptoObject = true
+                    )
+                )
+                return
+            }
             val cipherAlgorithm = DeviceUnlockCipherAlgorithm.fromIvSpecValue(ivSpecValue)
             getSecretKey(
                 cipherAlgorithm = cipherAlgorithm,
@@ -291,7 +374,7 @@ class DeviceUnlockManager(private var appContext: Context) {
             Log.e(TAG, "Unable to initialize decrypt data", unrecoverableKeyException)
             if (firstLaunch) {
                 deleteAllEntryKeysInKeystoreForBiometric(appContext)
-                initDecryptData(ivSpecValue, false, actionIfCypherInit)
+                initDecryptData(encryptedValue, ivSpecValue, false, actionIfCypherInit)
             } else {
                 throw unrecoverableKeyException
             }
@@ -299,7 +382,7 @@ class DeviceUnlockManager(private var appContext: Context) {
             Log.e(TAG, "Unable to initialize decrypt data", invalidKeyException)
             if (firstLaunch) {
                 deleteAllEntryKeysInKeystoreForBiometric(appContext)
-                initDecryptData(ivSpecValue, false, actionIfCypherInit)
+                initDecryptData(encryptedValue, ivSpecValue, false, actionIfCypherInit)
             } else {
                 throw invalidKeyException
             }
@@ -313,9 +396,29 @@ class DeviceUnlockManager(private var appContext: Context) {
         encryptedValue: ByteArray,
         cipher: Cipher?,
         ivSpecValue: ByteArray?,
+        databaseUri: String,
         handleDecryptedResult: (decryptedValue: ByteArray) -> Unit
     ) {
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                && StrongBoxHybridCipher.isHybridEnvelope(encryptedValue)
+            ) {
+                val authenticatedCipher = if (isDeviceCredentialOperation(deviceCredentialUnlockEnable)) {
+                    // Legacy device credential (API 28/29): no CryptoObject,
+                    // reinitialize now that the user is authenticated.
+                    StrongBoxHybridCipher.prepareUnwrapCipher(appContext, true)
+                } else {
+                    cipher ?: throw IllegalStateException("Authenticated unwrap cipher missing")
+                }
+                val decrypted = StrongBoxHybridCipher.decryptCredential(
+                    authenticatedCipher,
+                    encryptedValue,
+                    ivSpecValue ?: throw IllegalStateException("IV missing"),
+                    databaseUri
+                )
+                handleDecryptedResult.invoke(decrypted)
+                return
+            }
             if (isDeviceCredentialOperation(deviceCredentialUnlockEnable)) {
                 val cipherAlgorithm = ivSpecValue?.let {
                     DeviceUnlockCipherAlgorithm.fromIvSpecValue(it)
@@ -350,6 +453,9 @@ class DeviceUnlockManager(private var appContext: Context) {
                 if (keyStore?.containsAlias(algorithm.keyAlias) == true) {
                     keyStore?.deleteEntry(algorithm.keyAlias)
                 }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                StrongBoxHybridCipher.deleteKey()
             }
         } catch (e: Exception) {
             Log.e(TAG, "Unable to delete entry key in keystore", e)

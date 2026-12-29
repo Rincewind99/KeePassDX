@@ -239,11 +239,12 @@ class DeviceUnlockViewModel(application: Application): AndroidViewModel(applicat
         result: BiometricPrompt.AuthenticationResult
     ) {
         cryptoPrompt?.type?.let { type ->
+            val cipher = result.cryptoObject?.cipher ?: cryptoPrompt?.cipher
             when (type) {
                 DeviceUnlockCryptoPromptType.CREDENTIAL_ENCRYPTION ->
-                    retrieveCredentialForEncryption(result.cryptoObject?.cipher)
+                    retrieveCredentialForEncryption(cipher)
                 DeviceUnlockCryptoPromptType.CREDENTIAL_DECRYPTION ->
-                    decryptCredential(result.cryptoObject?.cipher)
+                    decryptCredential(cipher)
             }
         }
     }
@@ -261,11 +262,12 @@ class DeviceUnlockViewModel(application: Application): AndroidViewModel(applicat
         cipher: Cipher?
     ) {
         cancelAndLaunchCipherJob {
-            deviceUnlockManager?.encryptData(
-                value = credential,
-                cipher = cipher,
-                handleEncryptedResult = { encryptedValue, ivSpec ->
-                    databaseUri?.let { databaseUri ->
+            databaseUri?.let { databaseUri ->
+                deviceUnlockManager?.encryptData(
+                    value = credential,
+                    cipher = cipher,
+                    databaseUri = databaseUri.toString(),
+                    handleEncryptedResult = { encryptedValue, ivSpec ->
                         onCredentialEncrypted(
                             CipherEncryptDatabase().apply {
                                 this.databaseUri = databaseUri
@@ -274,9 +276,9 @@ class DeviceUnlockViewModel(application: Application): AndroidViewModel(applicat
                                 this.specParameters = ivSpec
                             }
                         )
-                    } ?: throw UnknownDatabaseLocationException()
-                }
-            )
+                    }
+                )
+            } ?: throw UnknownDatabaseLocationException()
         }
         // Reinit credential storage request
         _uiState.update { currentState ->
@@ -295,6 +297,7 @@ class DeviceUnlockViewModel(application: Application): AndroidViewModel(applicat
                         encryptedValue = cipherDb.encryptedValue,
                         cipher = cipher,
                         ivSpecValue = cipherDb.specParameters,
+                        databaseUri = databaseUri.toString(),
                         handleDecryptedResult = { decryptedValue ->
                             // Load database directly with password retrieve
                             onCredentialDecrypted(
@@ -407,7 +410,10 @@ class DeviceUnlockViewModel(application: Application): AndroidViewModel(applicat
         cancelAndLaunchCipherJob {
             cipherDatabase?.let { cipherDb ->
                     deviceUnlockManager = DeviceUnlockManager(getApplication())
-                    deviceUnlockManager?.initDecryptData(cipherDb.specParameters) { cryptoPrompt ->
+                    deviceUnlockManager?.initDecryptData(
+                        encryptedValue = cipherDb.encryptedValue,
+                        ivSpecValue = cipherDb.specParameters
+                    ) { cryptoPrompt ->
                         onPromptRequested(
                             cryptoPrompt,
                             autoOpen = isAutoOpenBiometricPromptAllowed

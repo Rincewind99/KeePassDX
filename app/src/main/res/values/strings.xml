@@ -495,6 +495,8 @@
     <string name="biometric_unlock_enable_summary">Lets you scan your biometric to open the database</string>
     <string name="device_credential_unlock_enable_title">Device credential unlocking</string>
     <string name="device_credential_unlock_enable_summary">Lets you use your device credential to open the database</string>
+    <string name="strongbox_hybrid_enable_title">Hybrid StrongBox encryption</string>
+    <string name="strongbox_hybrid_enable_summary">Use a StrongBox RSA key to protect the credential instead of AES-GCM. Enable this if biometric unlocking fails on a StrongBox device.</string>
     <string name="biometric_auto_open_prompt_title">Auto-open prompt</string>
     <string name="biometric_auto_open_prompt_summary">Automatically request device unlock if the database is set up to use it</string>
     <string name="temp_device_unlock_enable_title">Temp device unlocking</string>

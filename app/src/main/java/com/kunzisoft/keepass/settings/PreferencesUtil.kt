@@ -557,6 +557,12 @@ object PreferencesUtil {
                 && !isBiometricUnlockEnable(context)
     }
 
+    fun isStrongBoxHybridEnable(context: Context): Boolean {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        return prefs.getBoolean(context.getString(R.string.strongbox_hybrid_enable_key),
+            context.resources.getBoolean(R.bool.strongbox_hybrid_enable_default))
+    }
+
     fun isTempDeviceUnlockEnable(context: Context): Boolean {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         return prefs.getBoolean(context.getString(R.string.temp_device_unlock_enable_key),
@@ -947,6 +953,7 @@ object PreferencesUtil {
                 context.getString(R.string.remember_keyfile_locations_key) -> editor.putBoolean(name, value.toBoolean())
                 context.getString(R.string.biometric_unlock_enable_key) -> editor.putBoolean(name, value.toBoolean())
                 context.getString(R.string.device_credential_unlock_enable_key) -> editor.putBoolean(name, value.toBoolean())
+                context.getString(R.string.strongbox_hybrid_enable_key) -> editor.putBoolean(name, value.toBoolean())
                 context.getString(R.string.biometric_auto_open_prompt_key) -> editor.putBoolean(name, value.toBoolean())
                 context.getString(R.string.temp_device_unlock_enable_key) -> editor.putBoolean(name, value.toBoolean())
                 context.getString(R.string.temp_device_unlock_timeout_key) -> editor.putString(name, value.toLong().toString())

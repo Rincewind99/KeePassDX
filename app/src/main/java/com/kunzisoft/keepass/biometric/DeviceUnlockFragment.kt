@@ -196,20 +196,26 @@ class DeviceUnlockFragment: Fragment() {
                 } ?: ""
 
                 if (cryptoPrompt.isBiometricOperation) {
-                    mBiometricPrompt?.authenticate(
-                        BiometricPrompt.PromptInfo.Builder().apply {
-                            setTitle(promptTitle)
-                            if (promptDescription.isNotEmpty())
-                                setDescription(promptDescription)
-                            setConfirmationRequired(false)
-                            if (isDeviceCredentialBiometricOperation(context)) {
-                                setAllowedAuthenticators(DEVICE_CREDENTIAL)
-                            } else {
-                                setNegativeButtonText(getString(android.R.string.cancel))
-                            }
-                        }.build(),
-                        BiometricPrompt.CryptoObject(cryptoPrompt.cipher)
-                    )
+                    val promptInfo = BiometricPrompt.PromptInfo.Builder().apply {
+                        setTitle(promptTitle)
+                        if (promptDescription.isNotEmpty())
+                            setDescription(promptDescription)
+                        setConfirmationRequired(false)
+                        if (isDeviceCredentialBiometricOperation(context)) {
+                            setAllowedAuthenticators(DEVICE_CREDENTIAL)
+                        } else {
+                            setNegativeButtonText(getString(android.R.string.cancel))
+                        }
+                    }.build()
+                    if (cryptoPrompt.useCryptoObject) {
+                        mBiometricPrompt?.authenticate(
+                            promptInfo,
+                            BiometricPrompt.CryptoObject(cryptoPrompt.cipher)
+                        )
+                    } else {
+                        // Public-key wrap: no CryptoObject possible (Conscrypt, not AndroidKeyStore).
+                        mBiometricPrompt?.authenticate(promptInfo)
+                    }
                 } else if (cryptoPrompt.isDeviceCredentialOperation) {
                     context?.let { context ->
                         @Suppress("DEPRECATION")
